@@ -1,4 +1,5 @@
 import { apiConfig } from '@/config/api.config'
+import { useAuthStore } from '@/stores/authStore'
 
 export type WebSocketEventType =
   | 'message:new'
@@ -22,6 +23,14 @@ class WebSocketService {
   private reconnectDelay = 3000
   private listeners: Map<WebSocketEventType, Set<(data: any) => void>> = new Map()
   private token: string | null = null
+
+  reconnect(token: string) {
+    if (this.ws) {
+      this.ws.close()
+      this.ws = null
+    }
+    this.connect(token)
+  }
 
   connect(token: string) {
     if (this.ws?.readyState === WebSocket.OPEN) {
@@ -65,10 +74,25 @@ class WebSocketService {
     this.listeners.clear()
   }
 
-  private handleReconnect() {
+  private async handleReconnect() {
     if (this.reconnectAttempts < this.maxReconnectAttempts && this.token) {
       this.reconnectAttempts++
       console.log(`Reconnecting... Attempt ${this.reconnectAttempts}`)
+
+      try {
+        // Attempt to refresh the token before reconnecting
+        await useAuthStore.getState().refreshToken()
+        const newToken = useAuthStore.getState().token
+
+        if (newToken) {
+          console.log('Token refreshed, reconnecting WebSocket')
+          this.token = newToken
+        }
+      } catch (error) {
+        console.error('Failed to refresh token during reconnection:', error)
+        // If token refresh fails, continue with existing token
+        // The auth store will handle logout if necessary
+      }
 
       setTimeout(() => {
         this.connect(this.token!)

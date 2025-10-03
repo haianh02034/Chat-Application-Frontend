@@ -36,11 +36,8 @@ const AuthPage: React.FC<{ children: React.ReactNode }> = ({ children }) => {
 }
 
 function App() {
-  const { initializeAuth } = useAuthStore()
-
-  useEffect(() => {
-    initializeAuth()
-  }, [initializeAuth])
+  // Removed automatic initializeAuth call to prevent /auth/me 401 on page reload
+  // Auth state is maintained through persisted storage and manual login
 
   return (
     <>

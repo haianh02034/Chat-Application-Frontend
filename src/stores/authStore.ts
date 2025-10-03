@@ -27,7 +27,7 @@ export const useAuthStore = create<AuthState>()(
       user: null,
       token: null,
       isAuthenticated: false,
-      isLoading: true,
+      isLoading: false,
 
       login: async (data: LoginRequest): Promise<LoginResponse> => {
         try {
@@ -38,11 +38,24 @@ export const useAuthStore = create<AuthState>()(
           }
 
           if (result.accessToken && result.user) {
-            set({
-              user: result.user,
-              token: result.accessToken,
-              isAuthenticated: true,
-            })
+            try {
+              // Fetch full user profile after successful login
+              const userProfile = await authService.getProfile()
+
+              set({
+                user: userProfile,
+                token: result.accessToken,
+                isAuthenticated: true,
+              })
+            } catch (error) {
+              // If getProfile fails, use the user data from login response
+              console.warn('Failed to fetch profile, using login response data:', error)
+              set({
+                user: result.user,
+                token: result.accessToken,
+                isAuthenticated: true,
+              })
+            }
 
             // Connect WebSocket
             websocketService.connect(result.accessToken)
@@ -109,6 +122,9 @@ export const useAuthStore = create<AuthState>()(
         try {
           const { accessToken } = await authService.refreshToken()
           set({ token: accessToken })
+
+          // Reconnect WebSocket with new token
+          websocketService.reconnect(accessToken)
         } catch (error) {
           set({
             user: null,
@@ -134,14 +150,12 @@ export const useAuthStore = create<AuthState>()(
       },
 
       initializeAuth: async () => {
-        const { token } = get()
-
-        if (!token) {
-          set({ isLoading: false })
-          return
-        }
-
         try {
+          // Try to refresh token first when app loads
+          const { accessToken } = await authService.refreshToken()
+          set({ token: accessToken })
+
+          // Get user profile with the refreshed token
           const user = await authService.getProfile()
           set({
             user,
@@ -150,8 +164,9 @@ export const useAuthStore = create<AuthState>()(
           })
 
           // Connect WebSocket
-          websocketService.connect(token)
+          websocketService.connect(accessToken)
         } catch (error) {
+          // Refresh failed, clear auth state
           set({
             user: null,
             token: null,
@@ -163,7 +178,15 @@ export const useAuthStore = create<AuthState>()(
     }),
     {
       name: 'auth-storage',
-      partialize: (state) => ({ token: state.token }),
+      partialize: (state) => ({ user: state.user, token: state.token }),
+      onRehydrateStorage: () => (state) => {
+        if (state && state.token) {
+          // If we have a persisted token, set authenticated state
+          state.isAuthenticated = true
+          // Reconnect WebSocket with persisted token
+          websocketService.connect(state.token)
+        }
+      },
     }
   )
 )
